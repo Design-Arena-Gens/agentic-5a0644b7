@@ -1,0 +1,348 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                      String                    @id @default(cuid())
+  name                    String
+  email                   String                    @unique
+  phone                   String?
+  hashedPassword          String
+  role                    String                    @default("TECHNICIAN")
+  status                  String                    @default("ACTIVE")
+  employeeCode            String                    @unique
+  position                String?
+  lastLoginAt             DateTime?
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+  securityPin             String?
+  recoveryPhrase          String?
+
+  sessions                Session[]
+  accounts                Account[]
+  intakeOrders            RepairOrder[]             @relation("IntakeUser")
+  assignedOrders          RepairOrder[]             @relation("AssignedTech")
+  qaOrders                RepairOrder[]             @relation("QaUser")
+  alertsRaised            Alert[]                   @relation("AlertRaisedBy")
+  alertsAssigned          Alert[]                   @relation("AlertAssignedTo")
+  communications          CommunicationLog[]
+  auditLogs               AuditLog[]
+  notifications           StaffNotification[]
+  timelineEvents          RepairTimelineEvent[]     @relation("TimelineAuthor")
+  inventoryTransactions   InventoryTransaction[]    @relation("InventoryMovementUser")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Customer {
+  id               String        @id @default(cuid())
+  fullName         String
+  email            String?
+  phone            String
+  documentId       String?
+  documentType     String?
+  address          String?
+  preferredChannel String        @default("WHATSAPP")
+  notes            String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  devices        Device[]
+  orders         RepairOrder[]
+  communications CommunicationLog[]
+}
+
+model Device {
+  id            String       @id @default(cuid())
+  customerId    String
+  brand         String
+  model         String
+  serialNumber  String?
+  imei          String?
+  color         String?
+  storage       String?
+  purchaseDate  DateTime?
+  warrantyUntil DateTime?
+  physicalNotes String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  customer Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orders   RepairOrder[]
+
+  @@index([customerId])
+}
+
+model RepairOrder {
+  id                  String              @id @default(cuid())
+  code                String              @unique
+  customerId          String
+  deviceId            String
+  status              String              @default("INTAKE")
+  priority            String              @default("NORMAL")
+  issueDescription    String
+  intakeFindings      String?
+  quotedAmount        Decimal?
+  approvedAmount      Decimal?
+  finalAmount         Decimal?
+  partsCost           Decimal?
+  laborHoursEstimated Decimal?
+  laborHoursActual    Decimal?
+  intakeUserId        String
+  assignedUserId      String?
+  qaUserId            String?
+  intakeDate          DateTime            @default(now())
+  promisedDate        DateTime?
+  completedDate       DateTime?
+  deliveredDate       DateTime?
+  legalHold           Boolean             @default(false)
+  requiresSignature   Boolean             @default(true)
+  warrantyDays        Int                 @default(30)
+  deliveryNotes       String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  device     Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  intakeUser User     @relation("IntakeUser", fields: [intakeUserId], references: [id])
+  assignedUser User?  @relation("AssignedTech", fields: [assignedUserId], references: [id])
+  qaUser     User?    @relation("QaUser", fields: [qaUserId], references: [id])
+
+  checklistItems  RepairChecklistItem[]
+  timeline        RepairTimelineEvent[]
+  inventoryUsage  InventoryTransaction[]
+  alerts          Alert[]
+  contracts       ServiceContract[]
+  documents       SignedDocument[]
+  communications  CommunicationLog[]
+  notifications   StaffNotification[]      @relation("OrderStaffNotification")
+  auditLogs       AuditLog[]
+
+  @@index([code])
+  @@index([status])
+  @@index([assignedUserId])
+}
+
+model RepairChecklistItem {
+  id          String   @id @default(cuid())
+  orderId     String
+  label       String
+  type        String   @default("CUSTOM")
+  isRequired  Boolean  @default(true)
+  isCompleted Boolean  @default(false)
+  completedAt DateTime?
+  completedBy String?
+  notes       String?
+  evidenceUrl String?
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model RepairTimelineEvent {
+  id          String   @id @default(cuid())
+  orderId     String
+  createdById String?
+  type        String
+  description String
+  deltaHours  Float?
+  metadata    String?
+  createdAt   DateTime @default(now())
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user  User?       @relation("TimelineAuthor", fields: [createdById], references: [id])
+
+  @@index([orderId, createdAt])
+}
+
+model InventoryItem {
+  id            String   @id @default(cuid())
+  name          String
+  sku           String   @unique
+  category      String?
+  quantity      Int      @default(0)
+  location      String?
+  minLevel      Int      @default(1)
+  unitCost      Decimal?
+  lastAuditDate DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  transactions InventoryTransaction[]
+
+  @@index([name])
+}
+
+model InventoryTransaction {
+  id        String    @id @default(cuid())
+  itemId    String
+  orderId   String?
+  userId    String?
+  type      String
+  quantity  Int
+  note      String?
+  createdAt DateTime  @default(now())
+
+  item  InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  order RepairOrder?  @relation(fields: [orderId], references: [id])
+  user  User?         @relation("InventoryMovementUser", fields: [userId], references: [id])
+
+  @@index([itemId])
+  @@index([orderId])
+}
+
+model Alert {
+  id             String   @id @default(cuid())
+  orderId        String?
+  raisedById     String?
+  assignedToId   String?
+  type           String
+  severity       String   @default("MEDIUM")
+  message        String
+  status         String   @default("OPEN")
+  detectedAt     DateTime @default(now())
+  resolvedAt     DateTime?
+  resolutionNote String?
+  metadata       String?
+
+  order      RepairOrder? @relation(fields: [orderId], references: [id])
+  raisedBy   User?        @relation("AlertRaisedBy", fields: [raisedById], references: [id])
+  assignedTo User?        @relation("AlertAssignedTo", fields: [assignedToId], references: [id])
+}
+
+model CommunicationTemplate {
+  id        String               @id @default(cuid())
+  name      String
+  channel   String
+  trigger   String
+  language  String               @default("es")
+  body      String
+  variables String?
+  active    Boolean              @default(true)
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+
+  logs CommunicationLog[] @relation("TemplateLogs")
+}
+
+model CommunicationLog {
+  id         String                @id @default(cuid())
+  orderId    String?
+  customerId String?
+  userId     String?
+  channel    String
+  templateId String?
+  direction  String
+  content    String
+  metadata   String?
+  sentAt     DateTime              @default(now())
+
+  order    RepairOrder?          @relation(fields: [orderId], references: [id])
+  customer Customer?             @relation(fields: [customerId], references: [id])
+  user     User?                 @relation(fields: [userId], references: [id])
+  template CommunicationTemplate? @relation("TemplateLogs", fields: [templateId], references: [id])
+}
+
+model ServiceContract {
+  id               String   @id @default(cuid())
+  orderId          String
+  version          Int      @default(1)
+  terms            String
+  warrantyClauses  String
+  liabilityClauses String
+  customerSigned   Boolean  @default(false)
+  staffSigned      Boolean  @default(false)
+  signedAt         DateTime?
+  digitalSignature String?
+  pdfPath          String?
+  createdAt        DateTime @default(now())
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model SignedDocument {
+  id          String   @id @default(cuid())
+  orderId     String
+  title       String
+  filePath    String?
+  fileName    String
+  mediaType   String
+  signedBy    String?
+  signedAt    DateTime?
+  digitalHash String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model StaffNotification {
+  id        String   @id @default(cuid())
+  userId    String
+  orderId   String?
+  category  String   @default("ALERT")
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  readAt    DateTime?
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order RepairOrder? @relation("OrderStaffNotification", fields: [orderId], references: [id])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  orderId    String?
+  userId     String?
+  entityType String
+  entityId   String?
+  action     String
+  previous   String?
+  current    String?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  order RepairOrder? @relation(fields: [orderId], references: [id])
+  user  User?        @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId])
+}
